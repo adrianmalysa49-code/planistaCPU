@@ -30,7 +30,19 @@ Planista decyduje, który z gotowych procesów ma dostać procesor. Zaimplemento
 | **Priorytetowy** | nie | najwyższy priorytet (mniejsza liczba = wyższy) |
 
 - **Bez wywłaszczania** — proces raz uruchomiony działa do końca.
-- **Z wywłaszczaniem** — procesor może zostać odebrany procesowi (np. gdy przyjdzie krótszy zadanie w SRTF albo skończy się kwant w Round Robin).
+- **Z wywłaszczaniem** — procesor może zostać odebrany procesowi (np. gdy przyjdzie krótsze zadanie w SRTF albo skończy się kwant w Round Robin).
+
+Algorytm **priorytetowy** ma dodatkowo przełącznik **„Wariant wywłaszczający"**: w trybie wywłaszczającym przybycie procesu o wyższym priorytecie przerywa aktualnie działający proces.
+
+## Założenia i konwencje
+
+Aby wyniki były jednoznaczne (ważne na egzaminie), przyjęto następujące zasady:
+
+- **Priorytet:** mniejsza liczba = wyższy priorytet (konwencja UNIX/POSIX).
+- **Remisy (tie-breaking):** przy równym czasie przybycia lub równym priorytecie decyduje najpierw wcześniejszy czas przybycia, a następnie niższy numer procesu (PID).
+- **Bezczynność CPU (idle):** jeśli w danej chwili żaden proces nie przybył, na wykresie Gantta pojawia się zakreskowane „puste okno" (np. gdy pierwszy proces ma czas przybycia `AT = 3`).
+- **Średnie** są zaokrąglane do dwóch miejsc po przecinku; czasy to liczby całkowite (jednostki umowne).
+- Walidacja danych: czas CPU i kwant czasu są wymuszane na wartości `≥ 1`, a czas przybycia `≥ 0`; nie można usunąć ostatniego procesu.
 
 ## Metryki
 
@@ -52,6 +64,14 @@ Osobna tabela uruchamia **wszystkie pięć algorytmów naraz** na aktualnym zest
 ## Odtwarzanie krok po kroku
 
 Przycisk „Odtwórz krok po kroku" przesuwa po wykresie **kursor czasu**, odsłaniając przebieg jednostka po jednostce i pokazując, który proces korzysta w danej chwili z procesora (albo że procesor jest bezczynny). Ułatwia prześledzenie wywłaszczeń w SRTF i Round Robin.
+
+## Gotowe scenariusze (presety)
+
+Trzy przyciski ładują zestawy procesów ilustrujące klasyczne zjawiska, przydatne przy omawianiu projektu:
+
+- **Efekt konwoju (FCFS)** — jeden długi proces na początku sprawia, że krótkie procesy długo czekają (wysoki średni czas oczekiwania).
+- **Głodzenie (priorytety)** — proces o niskim priorytecie jest spychany na koniec przez procesy o wyższym priorytecie.
+- **Dobór kwantu (RR)** — trzy równe procesy pokazują, jak Round Robin przeplata ich wykonanie w zależności od kwantu czasu.
 
 ## Przykład (dane domyślne)
 
