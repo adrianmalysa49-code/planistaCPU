@@ -76,6 +76,17 @@
   .quantum.show { display: flex; }
   .quantum label { font-size: 0.88rem; color: var(--text-60); }
   .quantum input { width: 80px; }
+  .quantum .chk { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
+  .quantum .chk input { width: auto; }
+  #preemptRow { display: none; } #preemptRow.show { display: flex; }
+  .presets { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s4); }
+  .preset { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-elev);
+    color: var(--text-60); cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: all 0.15s; }
+  .preset:hover { border-color: var(--accent); color: var(--accent-2); }
+  .hint { font-size: 0.8rem; color: var(--faint); line-height: 1.55; margin-top: var(--s3); }
+  .hint strong { color: var(--text-80); font-weight: 600; }
+  .idle-key { display: inline-block; width: 22px; height: 11px; vertical-align: -1px; border-radius: 3px;
+    background: repeating-linear-gradient(45deg, #1b2436, #1b2436 4px, #151c2b 4px, #151c2b 8px); border: 1px solid var(--line); }
   .algo-desc { margin-top: var(--s4); font-size: 0.85rem; color: var(--text-60); line-height: 1.55;
     background: var(--bg-elev); border: 1px solid var(--line-soft); border-radius: var(--r); padding: 13px 15px; }
   .algo-desc strong { color: var(--text-80); }
@@ -152,11 +163,17 @@
           Procesy
         </div>
       </div>
+      <div class="presets" id="presets">
+        <button class="preset" data-preset="convoy" type="button">Efekt konwoju (FCFS)</button>
+        <button class="preset" data-preset="starve" type="button">Głodzenie (priorytety)</button>
+        <button class="preset" data-preset="quantum" type="button">Dobór kwantu (RR)</button>
+      </div>
       <div class="proc-head">
         <div>Proces</div><div>Przybycie</div><div>Czas (CPU)</div><div>Priorytet</div><div></div>
       </div>
       <div id="procList"></div>
       <button class="add" id="addProc" type="button">+ Dodaj proces</button>
+      <p class="hint">Priorytet: <strong>mniejsza liczba = wyższy priorytet</strong> (konwencja UNIX/POSIX). Remisy (równy czas lub priorytet) rozstrzygane są wg czasu przybycia, a następnie numeru procesu (PID).</p>
     </div>
 
     <!-- Algorytm -->
@@ -177,6 +194,9 @@
       <div class="quantum" id="quantumRow">
         <label for="quantum">Kwant czasu</label>
         <input type="number" id="quantum" min="1" value="2">
+      </div>
+      <div class="quantum" id="preemptRow">
+        <label class="chk"><input type="checkbox" id="prioPreempt"> Wariant wywłaszczający</label>
       </div>
       <div class="algo-desc" id="algoDesc"></div>
     </div>
@@ -202,6 +222,7 @@
       <button class="play-btn" id="playBtn" type="button">▶ Odtwórz krok po kroku</button>
       <span class="play-info" id="playInfo"></span>
     </div>
+    <p class="hint"><span class="idle-key"></span> Zakreskowane pole oznacza, że procesor jest <strong>bezczynny</strong> (żaden proces jeszcze nie przybył).</p>
   </div>
 
   <!-- Wyniki -->
@@ -255,7 +276,8 @@
     SJF: "<strong>SJF (Shortest Job First)</strong> — spośród procesów, które już przybyły, wybierany jest ten o najkrótszym czasie CPU. Bez wywłaszczania. Minimalizuje średni czas oczekiwania, ale długie procesy mogą głodować.",
     SRTF: "<strong>SRTF (Shortest Remaining Time First)</strong> — wersja SJF z wywłaszczaniem: w każdej chwili działa proces o najkrótszym pozostałym czasie. Nowy, krótszy proces przerywa obecny.",
     RR: "<strong>Round Robin</strong> — każdy proces dostaje równy kwant czasu i trafia na koniec kolejki, jeśli się nie skończył. Sprawiedliwy, dobry dla systemów interaktywnych; wynik zależy od wielkości kwantu.",
-    PRIO: "<strong>Priorytetowy</strong> — wybierany jest proces o najwyższym priorytecie (mniejsza liczba = wyższy priorytet), bez wywłaszczania. Grozi głodzeniem procesów o niskim priorytecie.",
+    PRIO: "<strong>Priorytetowy (bez wywłaszczania)</strong> — wybierany jest proces o najwyższym priorytecie (mniejsza liczba = wyższy priorytet). Raz uruchomiony działa do końca. Grozi głodzeniem procesów o niskim priorytecie.",
+    PRIOP: "<strong>Priorytetowy z wywłaszczaniem</strong> — w każdej chwili działa proces o najwyższym priorytecie spośród przybyłych; przybycie procesu o wyższym priorytecie przerywa obecny. Głodzenie niskich priorytetów jest tu jeszcze wyraźniejsze.",
   };
 
   let procs = [
@@ -310,8 +332,13 @@
 
   /* ---------- Silnik szeregowania ---------- */
   function simulate(list, algo, quantum) {
-    const P = list.map(p => ({ ...p, rem: p.bt, ct: 0, start: -1 }));
+    const P = list.map(p => ({
+      id: p.id, prio: p.prio, at: Math.max(0, p.at | 0),
+      bt: Math.max(1, p.bt | 0), rem: Math.max(1, p.bt | 0), ct: 0, start: -1,
+    }));
     const n = P.length;
+    if (n === 0) return { segs: [], stats: [] };
+    quantum = Math.max(1, quantum | 0);
     const segs = [];
     let time = 0, done = 0;
     const push = id => {
@@ -325,6 +352,16 @@
         const cand = P.filter(p => p.at <= time && p.rem > 0);
         if (!cand.length) { push(null); time++; continue; }
         cand.sort((a, b) => a.rem - b.rem || a.at - b.at || a.id - b.id);
+        const cur = cand[0];
+        if (cur.start < 0) cur.start = time;
+        push(cur.id); cur.rem--; time++;
+        if (cur.rem === 0) { cur.ct = time; done++; }
+      }
+    } else if (algo === "PRIOP") { // priorytetowy z wywłaszczaniem
+      while (done < n) {
+        const cand = P.filter(p => p.at <= time && p.rem > 0);
+        if (!cand.length) { push(null); time++; continue; }
+        cand.sort((a, b) => a.prio - b.prio || a.at - b.at || a.id - b.id);
         const cur = cand[0];
         if (cur.start < 0) cur.start = time;
         push(cur.id); cur.rem--; time++;
@@ -368,9 +405,10 @@
     return { segs, stats };
   }
 
-  const UNIT = 40; // px na jednostkę czasu
+  let UNIT = 40; // px na jednostkę czasu (adaptacyjne — zmniejsza się dla długich przebiegów)
 
   function renderGantt(segs) {
+    if (!segs.length) { gantt.innerHTML = ""; gaxis.innerHTML = ""; return; }
     const idIndex = {}; procs.forEach((p, i) => idIndex[p.id] = i);
     gantt.innerHTML = segs.map(s => {
       const dur = s.end - s.start;
@@ -449,11 +487,18 @@
   }
   playBtn.addEventListener("click", () => { if (playTimer) stopPlay(); else startPlay(); });
 
+  const prioPreempt = document.getElementById("prioPreempt");
+  function effectiveAlgo() {
+    return (algo === "PRIO" && prioPreempt.checked) ? "PRIOP" : algo;
+  }
+
   function run() {
     const quantum = Math.max(1, parseInt(document.getElementById("quantum").value, 10) || 1);
-    const { segs, stats } = simulate(procs, algo, quantum);
+    const { segs, stats } = simulate(procs, effectiveAlgo(), quantum);
     lastSegs = segs;
     totalTime = segs.length ? segs[segs.length - 1].end : 0;
+    // adaptacyjna szerokość jednostki: krótki przebieg = szeroko, długi = zmieść się na ekranie
+    UNIT = totalTime > 0 ? Math.max(5, Math.min(40, Math.floor(1000 / totalTime))) : 40;
     stopPlay();
     renderGantt(segs);
     renderResults(stats);
@@ -466,10 +511,34 @@
     btn.classList.add("active");
     algo = btn.dataset.algo;
     document.getElementById("quantumRow").classList.toggle("show", algo === "RR");
+    document.getElementById("preemptRow").classList.toggle("show", algo === "PRIO");
     document.getElementById("algoDesc").innerHTML = DESCS[algo];
     run();
   }));
   document.getElementById("quantum").addEventListener("input", run);
+  prioPreempt.addEventListener("change", () => {
+    document.getElementById("algoDesc").innerHTML = prioPreempt.checked ? DESCS.PRIOP : DESCS.PRIO;
+    run();
+  });
+
+  // Presety na pokaz
+  const PRESETS = {
+    convoy: { algo: "FCFS", q: 2, procs: [[0,18,1],[1,3,1],[2,3,1],[3,3,1]] },
+    starve: { algo: "PRIO", q: 2, procs: [[0,7,5],[0,3,1],[1,3,1],[2,3,2]] },
+    quantum: { algo: "RR", q: 3, procs: [[0,8,1],[0,8,1],[0,8,1]] },
+  };
+  document.querySelectorAll(".preset").forEach(btn => btn.addEventListener("click", () => {
+    const p = PRESETS[btn.dataset.preset];
+    procs = p.procs.map((a, i) => ({ id: i + 1, at: a[0], bt: a[1], prio: a[2] }));
+    nextId = procs.length + 1;
+    document.getElementById("quantum").value = p.q;
+    document.querySelectorAll(".algo").forEach(b => b.classList.toggle("active", b.dataset.algo === p.algo));
+    algo = p.algo;
+    document.getElementById("quantumRow").classList.toggle("show", algo === "RR");
+    document.getElementById("preemptRow").classList.toggle("show", algo === "PRIO");
+    document.getElementById("algoDesc").innerHTML = DESCS[algo];
+    renderProcs(); run();
+  }));
   document.getElementById("addProc").addEventListener("click", () => {
     procs.push({ id: nextId++, at: 0, bt: 4, prio: 1 });
     renderProcs(); run();
